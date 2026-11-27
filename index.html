@@ -153,35 +153,11 @@
       color: var(--midnight);
     }
 
-    /* "I love you" note */
     .note-slot {
-      min-height: 92px;
+      min-height: 64px;
       display: grid;
       place-items: center;
       margin: 8px 0 18px;
-    }
-    .love {
-      display: none;
-      align-items: center;
-      gap: 12px;
-      padding: 14px 22px;
-      border-radius: 18px 18px 18px 6px;
-      background: var(--grad-paper);
-      box-shadow: var(--shadow-soft);
-      font-family: var(--font-hand);
-      font-weight: 600;
-      font-size: clamp(2rem, 1.6rem + 2vw, 2.6rem);
-      line-height: 1.1;
-      color: var(--ocean);
-    }
-    .is-love .love {
-      display: inline-flex;
-      animation: pop-in .5s var(--ease-spring);
-    }
-    .love svg {
-      width: 34px;
-      flex: none;
-      animation: beat 1.3s ease-in-out infinite;
     }
     .next {
       font-family: var(--font-hand);
@@ -193,7 +169,42 @@
       font-weight: 600;
       color: var(--midnight);
     }
-    .is-love .next { display: none; }
+    .next { margin: 0; }
+
+    /* Notifications button, styled like the site's .btn */
+    .notify {
+      margin-top: 22px;
+      display: grid;
+      justify-items: center;
+      gap: 8px;
+    }
+    .btn {
+      min-height: 54px;
+      padding: 0 1.7em;
+      border: 0;
+      border-radius: var(--radius-pill);
+      background: var(--grad-electric);
+      box-shadow: var(--shadow-glow);
+      color: #fff;
+      font: inherit;
+      font-size: .8rem;
+      font-weight: 800;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform .18s var(--ease-out), box-shadow .42s var(--ease-out);
+    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: scale(.97); }
+    .btn[hidden] { display: none; }
+    .notify__status {
+      margin: 0;
+      min-height: 1.2em;
+      font-size: .9rem;
+      font-weight: 600;
+      color: var(--ocean);
+    }
 
     /* Counter */
     .counter {
@@ -326,31 +337,23 @@
     <div id="clock">--:--</div>
 
     <div class="note-slot">
-      <p class="love" role="status" aria-live="polite">
-        <svg viewBox="0 0 64 64" aria-hidden="true">
-          <defs>
-            <linearGradient id="heart" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#A8DCFF"/>
-              <stop offset=".5" stop-color="#2589FF"/>
-              <stop offset="1" stop-color="#12518A"/>
-            </linearGradient>
-          </defs>
-          <path fill="url(#heart)" d="M32 56S6 40.5 6 22.5C6 14 12.6 8 20.3 8c5 0 9.3 2.7 11.7 6.8C34.4 10.7 38.7 8 43.7 8 51.4 8 58 14 58 22.5 58 40.5 32 56 32 56Z"/>
-          <circle cx="22" cy="20" r="4" fill="#fff" opacity=".7"/>
-        </svg>
-        I love you
-      </p>
       <p class="next" id="next"></p>
     </div>
 
     <div class="counter">
-      <span class="counter__label">Minutes counted</span>
+      <span class="counter__label">I love yous</span>
       <span id="count">0</span>
     </div>
 
+    <div class="notify">
+      <button type="button" id="notify-btn" class="btn">Turn on notifications</button>
+      <p class="notify__status" id="notify-status" role="status" aria-live="polite"></p>
+    </div>
+
     <p class="hint">
-      Matching times like 01:01, 12:21, 12:34 and 11:22 aren't counted.
-      They're for saying I love you.
+      At every matching time, like 01:01, 12:21, 12:34 and 11:22,
+      you'll get an “I love you” notification, and it's counted here.
+      Keep this page open in a tab for them to arrive.
     </p>
 
     <details>
@@ -361,8 +364,11 @@
 
   <script>
     (function () {
-      var STORAGE_KEY = "little.sky.count";
+      var COUNT_KEY = "little.sky.loves";
+      var LAST_KEY = "little.sky.lastLove";
       var cardEl = document.getElementById("card");
+      var notifyBtn = document.getElementById("notify-btn");
+      var notifyStatus = document.getElementById("notify-status");
       var clockEl = document.getElementById("clock");
       var countEl = document.getElementById("count");
       var nextEl = document.getElementById("next");
@@ -441,25 +447,84 @@
         return out;
       }
 
-      function readCount() {
-        try {
-          var v = parseInt(localStorage.getItem(STORAGE_KEY), 10);
-          return isNaN(v) ? 0 : v;
-        } catch (e) {
-          return 0;
-        }
+      function readStore(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
       }
 
-      function saveCount(n) {
-        try {
-          localStorage.setItem(STORAGE_KEY, String(n));
-        } catch (e) {
-          /* storage unavailable: counter still works for this session */
-        }
+      function writeStore(key, value) {
+        try { localStorage.setItem(key, value); } catch (e) { /* storage unavailable */ }
       }
 
-      var count = readCount();
+      var count = parseInt(readStore(COUNT_KEY), 10);
+      if (isNaN(count)) count = 0;
       var lastMinuteKey = null;
+
+      // ---- Notifications ----
+      var swReady = null;
+      if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+        swReady = navigator.serviceWorker.register("sw.js")
+          .then(function () { return navigator.serviceWorker.ready; })
+          .catch(function () { return null; });
+      }
+
+      function notificationsSupported() {
+        return "Notification" in window;
+      }
+
+      function updateNotifyUI() {
+        if (!notificationsSupported()) {
+          notifyBtn.hidden = true;
+          notifyStatus.textContent = "This browser can't show notifications.";
+          return;
+        }
+        var p = Notification.permission;
+        notifyBtn.hidden = p !== "default";
+        if (p === "granted") {
+          notifyStatus.textContent = "Notifications are on 💙";
+        } else if (p === "denied") {
+          notifyStatus.textContent = "Notifications are blocked. Allow them in your browser's site settings.";
+        } else {
+          notifyStatus.textContent = "";
+        }
+      }
+
+      notifyBtn.addEventListener("click", function () {
+        if (!notificationsSupported()) return;
+        var result = Notification.requestPermission(updateNotifyUI);
+        if (result && result.then) result.then(updateNotifyUI);
+      });
+
+      function sendLove(label) {
+        if (!notificationsSupported() || Notification.permission !== "granted") return;
+        var title = "I love you 💙";
+        var options = {
+          body: "It's " + label + ".",
+          tag: "love-" + label,
+          icon: "icon.svg",
+          badge: "icon.svg"
+        };
+        var viaPage = function () {
+          try { new Notification(title, options); } catch (e) { /* mobile needs the service worker */ }
+        };
+        if (swReady) {
+          swReady.then(function (reg) {
+            if (reg && reg.showNotification) reg.showNotification(title, options);
+            else viaPage();
+          });
+        } else {
+          viaPage();
+        }
+      }
+
+      // Count each matching time once, even across reloads and open tabs.
+      function loveMinute(now, label) {
+        var key = now.getFullYear() + "-" + (now.getMonth() + 1) + "-" + now.getDate() + " " + label;
+        if (readStore(LAST_KEY) === key) return;
+        writeStore(LAST_KEY, key);
+        count += 1;
+        writeStore(COUNT_KEY, String(count));
+        sendLove(label);
+      }
       var nowChip = null;
       var nextChip = null;
 
@@ -491,17 +556,17 @@
         var key = now.getFullYear() + "-" + now.getMonth() + "-" + now.getDate() + " " +
                   pad(now.getHours()) + ":" + pad(now.getMinutes());
 
-        // Count each minute boundary once, skipping matching minutes.
+        // On each new minute, send and count an "I love you" if it's a matching time.
         if (key !== lastMinuteKey) {
-          if (lastMinuteKey !== null && !isMatchingTime(now)) {
-            count += 1;
-            saveCount(count);
-          }
           lastMinuteKey = key;
+          if (isMatchingTime(now)) {
+            loveMinute(now, pad(now.getHours()) + ":" + pad(now.getMinutes()));
+          }
           render(now);
         }
       }
 
+      updateNotifyUI();
       tick();
       setInterval(tick, 1000);
     })();
