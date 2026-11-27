@@ -128,7 +128,7 @@
     <div id="count">0</div>
     <p class="note">
       Matching times are not counted: repeats like 01:01 and 22:22,
-      and mirrors like 12:21 and 05:50.
+      mirrors like 12:21, counting up like 12:34, and three in a row like 11:10.
     </p>
     <details>
       <summary>All <span id="match-total">0</span> matching times</summary>
@@ -147,13 +147,21 @@
         return (n < 10 ? "0" : "") + n;
       }
 
-      // A "matching" time is either:
-      //   repeat: the hour equals the minute       (01:01, 09:09, 22:22)
-      //   mirror: the minute is the hour reversed  (12:21, 05:50, 23:32)
+      // A "matching" time is any of:
+      //   repeat:      the hour equals the minute         (01:01, 09:09, 22:22)
+      //   mirror:      the minute is the hour reversed    (12:21, 05:50, 23:32)
+      //   counting up: four consecutive digits            (01:23, 12:34, 23:45)
+      //   three in a row: three identical adjacent digits (11:10, 22:25, 01:11)
       function isMatchingHM(h, m) {
         var hh = pad(h);
         var mm = pad(m);
-        return hh === mm || hh === mm.split("").reverse().join("");
+        var d = hh + mm;
+        var repeat = hh === mm;
+        var mirror = hh === mm.split("").reverse().join("");
+        var countingUp = "0123456789".indexOf(d) !== -1;
+        var threeInRow = (d[0] === d[1] && d[1] === d[2]) ||
+                         (d[1] === d[2] && d[2] === d[3]);
+        return repeat || mirror || countingUp || threeInRow;
       }
 
       function isMatchingTime(date) {
