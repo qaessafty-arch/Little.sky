@@ -79,6 +79,37 @@
       color: var(--muted);
       font-size: 13px;
     }
+    details {
+      margin-top: 16px;
+      text-align: left;
+    }
+    summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+    }
+    #matches {
+      list-style: none;
+      padding: 0;
+      margin: 12px 0 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+      gap: 6px;
+    }
+    #matches li {
+      padding: 6px 0;
+      text-align: center;
+      border-radius: 8px;
+      background: var(--bg);
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    #matches li.now {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+    }
     .pulse { animation: pulse 1.2s ease-in-out infinite; }
     @keyframes pulse {
       0%, 100% { transform: scale(1); }
@@ -96,8 +127,13 @@
     <div class="counter-label">Minutes counted</div>
     <div id="count">0</div>
     <p class="note">
-      Times where the hour and minute match (01:01, 09:09, 22:22 …) are not counted.
+      Matching times are not counted: repeats like 01:01 and 22:22,
+      and mirrors like 12:21 and 05:50.
     </p>
+    <details>
+      <summary>All <span id="match-total">0</span> matching times</summary>
+      <ul id="matches"></ul>
+    </details>
   </main>
 
   <script>
@@ -107,16 +143,41 @@
       var messageEl = document.getElementById("message");
       var countEl = document.getElementById("count");
 
-      // A "matching" time is one where the hour digits equal the minute digits: HH === MM.
-      function isMatchingTime(date) {
-        var h = date.getHours();
-        var m = date.getMinutes();
-        return h === m;
-      }
-
       function pad(n) {
         return (n < 10 ? "0" : "") + n;
       }
+
+      // A "matching" time is either:
+      //   repeat: the hour equals the minute       (01:01, 09:09, 22:22)
+      //   mirror: the minute is the hour reversed  (12:21, 05:50, 23:32)
+      function isMatchingHM(h, m) {
+        var hh = pad(h);
+        var mm = pad(m);
+        return hh === mm || hh === mm.split("").reverse().join("");
+      }
+
+      function isMatchingTime(date) {
+        return isMatchingHM(date.getHours(), date.getMinutes());
+      }
+
+      // Build the full list of matching times in a day for display.
+      var listEl = document.getElementById("matches");
+      var totalEl = document.getElementById("match-total");
+      var chips = {};
+      var total = 0;
+      for (var h = 0; h < 24; h++) {
+        for (var m = 0; m < 60; m++) {
+          if (!isMatchingHM(h, m)) continue;
+          var label = pad(h) + ":" + pad(m);
+          var li = document.createElement("li");
+          li.textContent = label;
+          listEl.appendChild(li);
+          chips[label] = li;
+          total++;
+        }
+      }
+      totalEl.textContent = String(total);
+      var activeChip = null;
 
       function readCount() {
         try {
@@ -139,11 +200,19 @@
       var lastMinuteKey = null;
 
       function render(now) {
-        clockEl.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes());
+        var label = pad(now.getHours()) + ":" + pad(now.getMinutes());
+        clockEl.textContent = label;
         countEl.textContent = String(count);
         var matching = isMatchingTime(now);
         messageEl.classList.toggle("hidden", !matching);
         messageEl.classList.toggle("pulse", matching);
+
+        var chip = chips[label] || null;
+        if (chip !== activeChip) {
+          if (activeChip) activeChip.classList.remove("now");
+          if (chip) chip.classList.add("now");
+          activeChip = chip;
+        }
       }
 
       function tick() {
