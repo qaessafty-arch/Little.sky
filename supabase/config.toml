@@ -1,0 +1,7 @@
+# The browser calls "subscribe" without a Supabase login, and pg_cron calls
+# "send-loves" with its own x-cron-secret header, so neither checks a JWT.
+[functions.subscribe]
+verify_jwt = false
+
+[functions.send-loves]
+verify_jwt = false

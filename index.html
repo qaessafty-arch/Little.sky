@@ -353,7 +353,6 @@
     <p class="hint">
       At every matching time, like 01:01, 12:21, 12:34 and 11:22,
       you'll get an “I love you” notification, and it's counted here.
-      Keep this page open in a tab for them to arrive.
     </p>
 
     <details>
@@ -459,6 +458,82 @@
       if (isNaN(count)) count = 0;
       var lastMinuteKey = null;
 
+      // ---- Push (works with the page closed) ----
+      // Filled in once the Supabase backend in supabase/ is deployed.
+      // Leave either value empty to use page-only notifications.
+      var PUSH = {
+        functionsUrl: "",   // e.g. "https://<project-ref>.supabase.co/functions/v1"
+        vapidPublicKey: ""  // the public VAPID key; the private one stays on the server
+      };
+      var mode = "local";   // "push" once this device is subscribed on the server
+      var pushEndpoint = null;
+
+      function pushConfigured() {
+        return !!(PUSH.functionsUrl && PUSH.vapidPublicKey && swReady &&
+                  "PushManager" in window);
+      }
+
+      function urlBase64ToUint8Array(base64) {
+        var padding = "=".repeat((4 - base64.length % 4) % 4);
+        var raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+        var out = new Uint8Array(raw.length);
+        for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+        return out;
+      }
+
+      function setCount(n) {
+        if (typeof n !== "number" || isNaN(n)) return;
+        count = n;
+        writeStore(COUNT_KEY, String(count));
+        countEl.textContent = String(count);
+      }
+
+      // Subscribe this device and save it, with its time zone, on the server.
+      function startPush() {
+        if (!pushConfigured() || Notification.permission !== "granted") return;
+        swReady.then(function (reg) {
+          if (!reg) return null;
+          return reg.pushManager.getSubscription().then(function (sub) {
+            return sub || reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(PUSH.vapidPublicKey)
+            });
+          });
+        }).then(function (sub) {
+          if (!sub) return null;
+          pushEndpoint = sub.endpoint;
+          return fetch(PUSH.functionsUrl + "/subscribe", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              subscription: sub.toJSON(),
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+            })
+          }).then(function (r) { return r.ok ? r.json() : null; });
+        }).then(function (res) {
+          if (!res) return;
+          mode = "push";
+          setCount(res.count);
+          updateNotifyUI();
+        }).catch(function () {
+          /* push unavailable: page-only notifications keep working */
+        });
+      }
+
+      function refreshPushCount() {
+        if (mode !== "push" || !pushEndpoint) return;
+        fetch(PUSH.functionsUrl + "/subscribe?endpoint=" + encodeURIComponent(pushEndpoint))
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (res) { if (res) setCount(res.count); })
+          .catch(function () {});
+      }
+
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.addEventListener("message", function (e) {
+          if (e.data && e.data.type === "love") setCount(e.data.count);
+        });
+      }
+
       // ---- Notifications ----
       var swReady = null;
       if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
@@ -479,7 +554,9 @@
         }
         var p = Notification.permission;
         notifyBtn.hidden = p !== "default";
-        if (p === "granted") {
+        if (p === "granted" && mode === "push") {
+          notifyStatus.textContent = "Notifications are on 💙, even when this page is closed";
+        } else if (p === "granted") {
           notifyStatus.textContent = "Notifications are on 💙";
         } else if (p === "denied") {
           notifyStatus.textContent = "Notifications are blocked. Allow them in your browser's site settings.";
@@ -490,8 +567,9 @@
 
       notifyBtn.addEventListener("click", function () {
         if (!notificationsSupported()) return;
-        var result = Notification.requestPermission(updateNotifyUI);
-        if (result && result.then) result.then(updateNotifyUI);
+        var done = function () { updateNotifyUI(); startPush(); };
+        var result = Notification.requestPermission(function () { if (!result || !result.then) done(); });
+        if (result && result.then) result.then(done);
       });
 
       function sendLove(label) {
@@ -518,6 +596,11 @@
 
       // Count each matching time once, even across reloads and open tabs.
       function loveMinute(now, label) {
+        // With push on, the server sends and counts it. Just catch up the count.
+        if (mode === "push") {
+          setTimeout(refreshPushCount, 8000);
+          return;
+        }
         var key = now.getFullYear() + "-" + (now.getMonth() + 1) + "-" + now.getDate() + " " + label;
         if (readStore(LAST_KEY) === key) return;
         writeStore(LAST_KEY, key);
@@ -567,6 +650,7 @@
       }
 
       updateNotifyUI();
+      startPush();
       tick();
       setInterval(tick, 1000);
     })();
