@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Little.sky</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --fg: #1d2033;
+      --muted: #6b7088;
+      --accent: #e0457b;
+      --card: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #12141c;
+        --fg: #eceef7;
+        --muted: #9aa0b8;
+        --accent: #ff6b9a;
+        --card: #1c1f2c;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #12141c;
+      --fg: #eceef7;
+      --muted: #9aa0b8;
+      --accent: #ff6b9a;
+      --card: #1c1f2c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    main {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      border-radius: 20px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+    }
+    #clock {
+      font-size: clamp(48px, 14vw, 88px);
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      letter-spacing: 2px;
+    }
+    #message {
+      min-height: 2.5em;
+      margin: 16px 0 8px;
+      font-size: clamp(22px, 6vw, 32px);
+      font-weight: 600;
+      color: var(--accent);
+    }
+    #message.hidden { visibility: hidden; }
+    .counter-label {
+      color: var(--muted);
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    #count {
+      font-size: 40px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .note {
+      margin-top: 20px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .pulse { animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pulse { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="clock" aria-live="off">--:--</div>
+    <div id="message" class="hidden" role="status" aria-live="polite">I love you</div>
+    <div class="counter-label">Minutes counted</div>
+    <div id="count">0</div>
+    <p class="note">
+      Times where the hour and minute match (01:01, 09:09, 22:22 …) are not counted.
+    </p>
+  </main>
+
+  <script>
+    (function () {
+      var STORAGE_KEY = "little.sky.count";
+      var clockEl = document.getElementById("clock");
+      var messageEl = document.getElementById("message");
+      var countEl = document.getElementById("count");
+
+      // A "matching" time is one where the hour digits equal the minute digits: HH === MM.
+      function isMatchingTime(date) {
+        var h = date.getHours();
+        var m = date.getMinutes();
+        return h === m;
+      }
+
+      function pad(n) {
+        return (n < 10 ? "0" : "") + n;
+      }
+
+      function readCount() {
+        try {
+          var v = parseInt(localStorage.getItem(STORAGE_KEY), 10);
+          return isNaN(v) ? 0 : v;
+        } catch (e) {
+          return 0;
+        }
+      }
+
+      function saveCount(n) {
+        try {
+          localStorage.setItem(STORAGE_KEY, String(n));
+        } catch (e) {
+          /* storage unavailable: counter still works for this session */
+        }
+      }
+
+      var count = readCount();
+      var lastMinuteKey = null;
+
+      function render(now) {
+        clockEl.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes());
+        countEl.textContent = String(count);
+        var matching = isMatchingTime(now);
+        messageEl.classList.toggle("hidden", !matching);
+        messageEl.classList.toggle("pulse", matching);
+      }
+
+      function tick() {
+        var now = new Date();
+        var key = now.getFullYear() + "-" + now.getMonth() + "-" + now.getDate() + " " +
+                  pad(now.getHours()) + ":" + pad(now.getMinutes());
+
+        // Count each minute boundary once, skipping matching minutes.
+        if (key !== lastMinuteKey) {
+          if (lastMinuteKey !== null && !isMatchingTime(now)) {
+            count += 1;
+            saveCount(count);
+          }
+          lastMinuteKey = key;
+        }
+        render(now);
+      }
+
+      tick();
+      setInterval(tick, 1000);
+    })();
+  </script>
+</body>
+</html>
